@@ -59,7 +59,7 @@ func init() {
 		"number of parallel workers")
 	stateDirectory = rootCmd.PersistentFlags().StringP("state_directory", "d", ".vidsim",
 		"directory to store/use the state")
-	scorePrefix = processCmd.Flags().StringP("score_prefix", "", "",
+	scorePrefix = rootCmd.PersistentFlags().StringP("score_prefix", "", "",
 		"Prefix to use for score data")
 	outputFile = rootCmd.PersistentFlags().StringP("output_file", "o", "",
 		"file to output the report to")

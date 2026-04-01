@@ -66,7 +66,7 @@ type Processor struct {
 	PropTolerance float64 // proportion tolerance
 }
 
-func MakeProcessor(numWorkers int, stateDirectory string, logger *logrus.Logger) *Processor {
+func MakeProcessor(numWorkers int, stateDirectory string, scorePrefix string, logger *logrus.Logger) *Processor {
 	if numWorkers < 1 || numWorkers > 64 {
 		logger.Fatalf("Bad number of workers: %d", numWorkers)
 	}
@@ -78,6 +78,7 @@ func MakeProcessor(numWorkers int, stateDirectory string, logger *logrus.Logger)
 	proc.PropTolerance = DefaultProportionTolerance
 	proc.SimilarityThreshold = DefaultSimilarityThreshold
 	proc.ClusteringMethod = match.Strict
+	proc.ScorePrefix = scorePrefix
 
 	proc.bucketMutex = sync.Mutex{}
 

@@ -18,7 +18,7 @@ var dumpCmd = &cobra.Command{
 	Run: func(_ *cobra.Command, args []string) {
 		logger := MakeLogger()
 		nWorkers := 1
-		proc := processor.MakeProcessor(nWorkers, *stateDirectory, logger)
+		proc := processor.MakeProcessor(nWorkers, *stateDirectory, *scorePrefix, logger)
 
 		if *outputFile != "" {
 			f, err := os.Create(*outputFile)

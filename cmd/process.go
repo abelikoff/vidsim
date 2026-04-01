@@ -50,12 +50,11 @@ it consideres similar. The report is output in JSON format.
 
 		logger.Infof("Running with %d parallel workers", nWorkers)
 
-		proc := processor.MakeProcessor(nWorkers, *stateDirectory, logger)
+		proc := processor.MakeProcessor(nWorkers, *stateDirectory, *scorePrefix, logger)
 		proc.ChrTolerance = *chromTolerance
 		proc.PropTolerance = *propTolerance
 		proc.UseAbsolutePaths = *useAbsolutePaths
 		proc.IgnoreFalsePositives = *ignoreFalsePositives
-		proc.ScorePrefix = *scorePrefix
 		proc.ExternalFramegenTool = *externalFramegenPgm
 		proc.ExternalComparisonTool = *externalComparisonPgm
 		proc.CompactState = *compactState

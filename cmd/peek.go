@@ -41,7 +41,7 @@ This command only works with persistent state.`,
 		}
 
 		logger.Infof("Running with %d parallel workers", nWorkers)
-		proc := processor.MakeProcessor(nWorkers, *stateDirectory, logger)
+		proc := processor.MakeProcessor(nWorkers, *stateDirectory, *scorePrefix, logger)
 		err := proc.Peek(args)
 
 		if err != nil {

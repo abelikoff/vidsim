@@ -40,7 +40,7 @@ Use the -a flag to mark each specified file as a false positive match with all o
 		}
 
 		logger.Infof("Running with %d parallel workers", nWorkers)
-		proc := processor.MakeProcessor(nWorkers, *stateDirectory, logger)
+		proc := processor.MakeProcessor(nWorkers, *stateDirectory, *scorePrefix, logger)
 
 		var err error
 		if unmatchAll {
