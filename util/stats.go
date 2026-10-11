@@ -15,6 +15,7 @@ package util
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/schollz/progressbar/v3"
@@ -59,6 +60,7 @@ type StatsCollector struct {
 	comparisonStartTime time.Time
 	QuietMode           bool // don't show progress
 	bar                 *progressbar.ProgressBar
+	mutex               sync.Mutex // comparison counters are updated in parallel
 }
 
 func (stats *StatsCollector) IncNumFilesGenerated() {
@@ -73,7 +75,40 @@ func (stats *StatsCollector) IncNumFilesGenerated() {
 	}
 }
 
+func (stats *StatsCollector) IncNumCacheHits() {
+	stats.mutex.Lock()
+	stats.NumCacheHits++
+	stats.mutex.Unlock()
+}
+
+func (stats *StatsCollector) IncNumFalsePositives() {
+	stats.mutex.Lock()
+	stats.NumFalsePositives++
+	stats.mutex.Unlock()
+}
+
+func (stats *StatsCollector) IncNumErrors() {
+	stats.mutex.Lock()
+	stats.NumErrors++
+	stats.mutex.Unlock()
+}
+
+func (stats *StatsCollector) IncNumMatches() {
+	stats.mutex.Lock()
+	stats.NumMatches++
+	stats.mutex.Unlock()
+}
+
+func (stats *StatsCollector) IncNumMismatches() {
+	stats.mutex.Lock()
+	stats.NumMismatches++
+	stats.mutex.Unlock()
+}
+
 func (stats *StatsCollector) IncNumComparisonsMade() {
+	stats.mutex.Lock()
+	defer stats.mutex.Unlock()
+
 	if stats.comparisonStartTime.IsZero() {
 		stats.comparisonStartTime = time.Now()
 

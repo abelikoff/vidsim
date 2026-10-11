@@ -45,6 +45,8 @@ func (proc *Processor) compareFrames() {
 	var wg sync.WaitGroup
 	requestQueue := make(chan fcmpRequest)
 	responseQueue := make(chan fcmpResponse)
+	numFrames := len(proc.frames)
+	proc.stats.NumTotalComparisons = numFrames * (numFrames - 1) / 2
 
 	for ii := 1; ii <= proc.numWorkers; ii++ {
 		wg.Add(1)
@@ -63,7 +65,6 @@ func (proc *Processor) compareFrames() {
 
 func (proc *Processor) generateComparisonJobs(requestQueue chan fcmpRequest) {
 	numFrames := len(proc.frames)
-	proc.stats.NumTotalComparisons = numFrames * (numFrames - 1) / 2
 
 	for ii := range numFrames {
 		frameID1 := proc.frames[ii]
@@ -73,13 +74,13 @@ func (proc *Processor) generateComparisonJobs(requestQueue chan fcmpRequest) {
 			score, falsePositive, found := proc.state.GetComparisonScore(frameID1, frameID2)
 
 			if found {
-				proc.stats.NumCacheHits++
+				proc.stats.IncNumCacheHits()
 
 				if !falsePositive || proc.IgnoreFalsePositives {
 					proc.bucketResults(frameID1, frameID2, score)
 				} else {
 					proc.logger.Debugf("Frames %d and %d => false positive", frameID1, frameID2)
-					proc.stats.NumFalsePositives++
+					proc.stats.IncNumFalsePositives()
 				}
 
 				proc.stats.IncNumComparisonsMade()
@@ -106,7 +107,7 @@ func (proc *Processor) processComparisonResults(responseQueue chan fcmpResponse)
 			proc.state.SetComparisonScore(response.frameID1, response.frameID2, response.score, false)
 			proc.bucketResults(response.frameID1, response.frameID2, response.score)
 		} else {
-			proc.stats.NumErrors++
+			proc.stats.IncNumErrors()
 		}
 
 		proc.stats.IncNumComparisonsMade()
@@ -142,9 +143,9 @@ func (proc *Processor) bucketResults(frameID1, frameID2 int, score float32) {
 		proc.bucketMutex.Lock()
 		proc.clusterer.AddMatch(frameID1, frameID2)
 		proc.bucketMutex.Unlock()
-		proc.stats.NumMatches++
+		proc.stats.IncNumMatches()
 	} else {
 		proc.logger.Debugf("Frames %d and %d are below threshold (%f)", frameID1, frameID2, score)
-		proc.stats.NumMismatches++
+		proc.stats.IncNumMismatches()
 	}
 }
