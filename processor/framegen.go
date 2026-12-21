@@ -13,7 +13,8 @@
 package processor
 
 import (
-	"container/list"
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -21,6 +22,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/abelikoff/vidsim/util"
 )
 
 type fgRequest struct {
@@ -29,152 +33,114 @@ type fgRequest struct {
 	frameImageFile string
 }
 
-// The response is only sent back when generation failed
-
-type fgResponse struct {
-	frameID int
-	err     error
-}
-
 func (req fgRequest) String() string {
 	return fmt.Sprintf("<fgRequest: '%s' -> '%s' >", req.videoFile, req.frameImageFile)
 }
 
-func (rsp fgResponse) String() string {
-	return fmt.Sprintf("<FG error frame #%d [%s]>", rsp.frameID, rsp.err)
-}
+// Make sure every file has a frame, generating missing ones. Files for which a frame could not be
+// generated are excluded from further processing.
 
-func (proc *Processor) generateFrames(directories []string) error {
-	var wg sync.WaitGroup
-	requestQueue := make(chan fgRequest)
-	responseQueue := make(chan fgResponse)
+func (proc *Processor) generateFrames(ctx context.Context, files []string) {
+	var requests []fgRequest
 
-	for ii := 1; ii <= proc.numWorkers; ii++ {
-		wg.Add(1)
-		go proc.fgWorker(ii, requestQueue, responseQueue, &wg)
-	}
+	for _, path := range files {
+		if ctx.Err() != nil {
+			return
+		}
 
-	frames := make(map[int]bool)
-	go proc.fgSendJobs(directories, requestQueue, &frames)
+		frameID, found := proc.state.AddFile(path)
+		frameFile := proc.state.GetFrameFile(frameID)
 
-	failedFrames := list.New()
-	go proc.fgProcessResults(responseQueue, failedFrames)
-	wg.Wait()
-
-	// delete failed files from the table
-
-	for e := failedFrames.Front(); e != nil; e = e.Next() {
-		frameID, ok := e.Value.(int)
-
-		if !ok {
-			proc.logger.Errorf("Bad frameID in failedFrames list: %v", e.Value)
+		if _, err := os.Stat(frameFile); found && err == nil {
+			proc.frames = append(proc.frames, frameID)
 			continue
 		}
 
-		delete(frames, frameID)
+		proc.logger.Debugf("file '%s' has no frame", path)
+		requests = append(requests, fgRequest{frameID: frameID, videoFile: path, frameImageFile: frameFile})
 	}
 
-	// Save the list of all frames we will be processing
+	proc.stats.Update(func(stats *util.Stats) { stats.NumFramesToGenerate = len(requests) })
 
-	proc.frames = make([]int, len(frames))
-	idx := 0
+	var wg sync.WaitGroup
+	var framesMutex sync.Mutex
+	requestQueue := make(chan fgRequest)
 
-	for frameID := range frames {
-		proc.frames[idx] = frameID
-		idx++
+	for ii := 1; ii <= proc.numWorkers; ii++ {
+		wg.Add(1)
+		go proc.fgWorker(ctx, ii, requestQueue, &framesMutex, &wg)
 	}
 
-	proc.logger.Debugf("Done generating frames")
-	return nil
-}
+	for _, req := range requests {
+		if !proc.tracker.waitIfPaused(ctx) {
+			break
+		}
 
-func (proc *Processor) fgSendJobs(directories []string, requestQueue chan fgRequest, frames *map[int]bool) {
-	for _, dir := range directories {
-		err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
-				return err
-			}
-
-			if info.IsDir() || !proc.isEligibleFile(path) {
-				return nil
-			}
-
-			if proc.UseAbsolutePaths {
-				orgpath := path
-				path, err = normalizePath(path)
-
-				if err != nil {
-					proc.logger.Fatalf("Failed to normalize path for '%s': %v", orgpath, err)
-				}
-			}
-
-			frameID, found := proc.state.AddFile(path)
-			(*frames)[frameID] = true
-			frameFile := proc.state.GetFrameFile(frameID)
-			_, err = os.Stat(frameFile)
-
-			if !found || err != nil {
-				proc.logger.Debugf("file '%s' has no frame", path)
-				proc.stats.NumFramesToGenerate++
-				req := fgRequest{frameID: frameID, videoFile: path, frameImageFile: frameFile}
-				requestQueue <- req
-			} else {
-				proc.stats.IncNumFilesGenerated()
-			}
-
-			return nil
-		})
-
-		if err != nil {
-			proc.logger.Fatalf("Failed to traverse directory '%s': %v", dir, err)
-			os.Exit(1)
+		select {
+		case requestQueue <- req:
+		case <-ctx.Done():
 		}
 	}
 
 	close(requestQueue)
-	proc.logger.Debugf("all frame generation jobs sent")
+	wg.Wait()
+	proc.logger.Debugf("Done generating frames")
 }
 
-func (proc *Processor) fgProcessResults(responseQueue chan fgResponse, failedFrames *list.List) {
-	for response := range responseQueue {
-		proc.logger.Debugf("Received result: %s", response)
-
-		if response.err == nil {
-			proc.logger.Error("Received no-error response from frame generating worker!")
-		}
-
-		failedFrames.PushBack(response.frameID)
-	}
-}
-
-func (proc *Processor) fgWorker(workerID int, requestQueue chan fgRequest, responseQueue chan fgResponse,
-	wg *sync.WaitGroup) {
+func (proc *Processor) fgWorker(ctx context.Context, workerID int, requestQueue chan fgRequest,
+	framesMutex *sync.Mutex, wg *sync.WaitGroup) {
 	defer wg.Done()
 
 	for req := range requestQueue {
-		err := proc.generateFrame(req.videoFile, req.frameImageFile)
+		err := proc.generateFrame(ctx, workerID, req.videoFile, req.frameImageFile)
+		proc.tracker.setWorker(workerID, WorkerStatus{})
 
-		if err != nil {
-			proc.logger.Errorf("Worker %d: failed to generate frame for '%s': %s", workerID, req.videoFile, err)
-			responseQueue <- fgResponse{frameID: req.frameID, err: err}
+		if ctx.Err() != nil { // failures caused by the interruption are not real ones
+			continue
 		}
 
-		proc.stats.IncNumFilesGenerated()
+		if err != nil {
+			proc.logger.Errorf("No readable frame: %s (%s)", req.videoFile, err)
+		} else {
+			framesMutex.Lock()
+			proc.frames = append(proc.frames, req.frameID)
+			framesMutex.Unlock()
+		}
+
+		proc.stats.Update(func(stats *util.Stats) {
+			stats.NumFramesProcessed++
+
+			if err != nil {
+				stats.FailedFiles = append(stats.FailedFiles, req.videoFile)
+			}
+		})
 	}
 }
 
 // We try to generate a frame at 10s but if it failes (e.g. video is short)
 // we fall back to a frame at 3rd second
 
-func (proc *Processor) generateFrame(path string, frameFile string) error {
+func (proc *Processor) generateFrame(ctx context.Context, workerID int, path string, frameFile string) error {
 	offsets := []string{"00:10", "00:03", "00:01"}
+	started := time.Now()
 	var err error
 
+	// Generate into a temporary file first, so that an interrupted run doesn't leave
+	// an incomplete frame, which would then be used by subsequent runs.
+
+	tempFile := strings.TrimSuffix(frameFile, ".jpg") + ".tmp.jpg"
+	defer os.Remove(tempFile)
+
 	for _, offset := range offsets {
-		err = proc.generateFrameAtOffset(path, frameFile, offset)
+		proc.tracker.setWorker(workerID, WorkerStatus{File: path, Offset: offset, Started: started})
+		err = proc.generateFrameAtOffset(ctx, path, tempFile, offset)
 
 		if err == nil {
-			return nil
+			return os.Rename(tempFile, frameFile)
+		}
+
+		if ctx.Err() != nil {
+			return err
 		}
 
 		proc.logger.Warningf("Failed to generate frame file for '%s' at offset %s", path, offset)
@@ -185,7 +151,7 @@ func (proc *Processor) generateFrame(path string, frameFile string) error {
 
 // The actual frame generation logic
 
-func (proc *Processor) generateFrameAtOffset(path string, frameFile string, offset string) error {
+func (proc *Processor) generateFrameAtOffset(ctx context.Context, path string, frameFile string, offset string) error {
 	proc.logger.Debugf("Generating frame at offset %s: %s -> %s", offset, path, frameFile)
 
 	var args []string
@@ -213,18 +179,28 @@ func (proc *Processor) generateFrameAtOffset(path string, frameFile string, offs
 			frameFile}
 	}
 
-	cmd := exec.Command(program, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	// Program output is only used to explain a failure: letting it through would interfere
+	// with the UI and the report.
+
+	var output bytes.Buffer
+	cmd := exec.CommandContext(ctx, program, args...)
+	cmd.Stdout = &output
+	cmd.Stderr = &output
+	isolateCommand(cmd)
 	err := cmd.Run()
 
 	if err != nil {
 		var exitError *exec.ExitError
+
 		if errors.As(err, &exitError) {
+			if message := lastLine(output.String()); message != "" {
+				return fmt.Errorf("frame generation failed: %s", message)
+			}
+
 			return fmt.Errorf("frame generation failed (%d)", exitError.ExitCode())
 		}
 
-		return errors.New("failed to run frame generator")
+		return fmt.Errorf("failed to run frame generator: %w", err)
 	}
 
 	if _, err = os.Stat(frameFile); err != nil {
@@ -232,6 +208,11 @@ func (proc *Processor) generateFrameAtOffset(path string, frameFile string, offs
 	}
 
 	return nil
+}
+
+func lastLine(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 func (proc *Processor) isEligibleFile(path string) bool {

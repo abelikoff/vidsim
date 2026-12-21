@@ -162,8 +162,10 @@ func (clr *StrictClusterer) clusterMatches() {
 	clr.clusters = make(map[int][]int)
 	nextGroupID := 1
 
-	for frameID1, frameIDs := range clr.allMatches {
-		for frameID2 := range frameIDs {
+	// Go through the pairs in a fixed order so that the same matches always produce the same groups
+
+	for _, frameID1 := range sortedKeys(clr.allMatches) {
+		for _, frameID2 := range sortedKeys(clr.allMatches[frameID1]) {
 			clr.logger.Debugf("clustering match for pair %d, %d\n", frameID1, frameID2)
 
 			// Check if the pair matches all elements in any of the existing groups
@@ -263,6 +265,17 @@ func (clr *StrictClusterer) frameMatchesGroup(frameID int, groupID int) bool {
 
 	clr.logger.Debugf("frame %d MATCHED group %d\n", frameID, groupID)
 	return true
+}
+
+func sortedKeys[V any](items map[int]V) []int {
+	keys := make([]int, 0, len(items))
+
+	for key := range items {
+		keys = append(keys, key)
+	}
+
+	sort.Ints(keys)
+	return keys
 }
 
 // sort IDs in the group and remove duplicates

@@ -13,8 +13,6 @@
 package cmd
 
 import (
-	"bufio"
-	"os"
 	"runtime"
 
 	"github.com/abelikoff/vidsim/match"
@@ -31,6 +29,9 @@ var propTolerance *float64        // Proportion tolerance flag
 var useAbsolutePaths *bool        // Whether to store filenames with absolute paths
 var ignoreFalsePositives *bool    // Tread false positives as matches
 var compactState *bool            // Flag to drive state compaction
+var uiMode *string                // User interface to use
+var viewerCommand *string         // Command to view frames with
+var playerCommand *string         // Command to play videos with
 
 // processCmd represents the process command
 var processCmd = &cobra.Command{
@@ -39,6 +40,10 @@ var processCmd = &cobra.Command{
 	Long: `This command makes vidsim scan all video files in specified directories and reports those
 it consideres similar. The report is output in JSON format.
 
+When run in a terminal, it shows a full-screen UI, which displays the progress and allows reviewing
+similar videos. In this case the report is saved to a file (` + defaultReportFile + ` unless specified otherwise).
+
+Processing can be stopped at any time: the report is then generated for the matches found so far.
 `,
 	Run: func(cmd *cobra.Command, args []string) {
 		logger := MakeLogger()
@@ -80,17 +85,6 @@ it consideres similar. The report is output in JSON format.
 
 		proc.SimilarityThreshold = *similarityThreshold
 
-		if *outputFile != "" {
-			f, err := os.Create(*outputFile)
-
-			if err != nil {
-				logger.Fatalf("Cannot open output file '%s': %s", *outputFile, err)
-			}
-
-			proc.OutputWriter = bufio.NewWriter(f)
-		}
-
-		proc.QuietMode = *quietMode
 		err := proc.SetExclusionPattern(*excludePattern)
 
 		if err != nil {
@@ -103,10 +97,12 @@ it consideres similar. The report is output in JSON format.
 			logger.Fatalf("Failed to read exclusion patterns: %v", err)
 		}
 
-		err = proc.Process(args)
+		if err = proc.CheckDirectories(args); err != nil {
+			logger.Fatal(err)
+		}
 
-		if err != nil {
-			logger.Fatal("Processing failed")
+		if err = runProcessing(proc, args, logger); err != nil {
+			logger.Fatal(err)
 		}
 	},
 }
@@ -141,6 +137,12 @@ func init() {
 		false, "Treat false positives as matches")
 	chromTolerance = processCmd.Flags().Float64P("chr_tolerance", "",
 		processor.DefaultChrominanceTolerance, "Chrominance tolerance level")
+	uiMode = processCmd.Flags().StringP("ui", "", "auto",
+		"User interface: full (full-screen), plain (progress lines), or auto (full in a terminal)")
+	viewerCommand = processCmd.Flags().StringP("viewer", "", "",
+		"Command to view frames of similar videos with (chosen automatically by default)")
+	playerCommand = processCmd.Flags().StringP("player", "", "",
+		"Command to play similar videos with (chosen automatically by default)")
 	propTolerance = processCmd.Flags().Float64P("prop_tolerance", "",
 		processor.DefaultProportionTolerance, "Proportion tolerance level")
 }

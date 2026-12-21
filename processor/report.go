@@ -14,64 +14,74 @@ package processor
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 )
 
-func (proc *Processor) GenerateReport() {
-	var writer *bufio.Writer
+// Write the JSON report about the groups found so far.
+//
+// Nothing is written when there are no groups.
 
-	if proc.OutputWriter != nil {
-		writer = proc.OutputWriter
-	} else {
-		writer = bufio.NewWriter(os.Stdout)
+func (proc *Processor) WriteReport(output io.Writer) error {
+	groups, _ := proc.Groups()
+
+	if len(groups) == 0 {
+		return nil
 	}
 
-	defer writer.Flush()
-
-	// Don't generate empty JSON list - produce empty file instead
-
-	empty := true
-
-	for _, group := range proc.clusterer.Groups() {
-		if len(group) < 2 {
-			continue
-		}
-
-		empty = false
-		break
-	}
-
-	if empty {
-		return
-	}
-
+	writer := bufio.NewWriter(output)
 	fmt.Fprint(writer, "[")
 	bucketsep := "\n  "
-	bucket := 0
 
-	for _, group := range proc.clusterer.Groups() {
-		if len(group) < 2 {
-			continue
-		}
-
-		bucket++
-		fmt.Fprintf(writer, "%s{\n    \"bucket\": %d,\n    \"files\": [\n", bucketsep, bucket)
+	for ii, group := range groups {
+		fmt.Fprintf(writer, "%s{\n    \"bucket\": %d,\n    \"files\": [\n", bucketsep, ii+1)
 		bucketsep = ",\n  "
 
-		for ii, frameID := range group {
+		for jj, videoFile := range group.Files {
 			filesep := ","
 
-			if ii == len(group)-1 {
+			if jj == len(group.Files)-1 {
 				filesep = ""
 			}
 
-			videoFile, _ := proc.state.GetVideoFile(frameID)
-			fmt.Fprintf(writer, "      \"%s\"%s\n", videoFile, filesep)
+			fmt.Fprintf(writer, "      %s%s\n", quoteJSON(videoFile), filesep)
 		}
 
 		fmt.Fprint(writer, "    ]\n  }")
 	}
 
-	fmt.Fprint(writer, "\n]")
+	fmt.Fprint(writer, "\n]\n")
+	return writer.Flush()
+}
+
+// Write the report to a file, replacing the file if it exists.
+
+func (proc *Processor) SaveReport(filename string) error {
+	file, err := os.Create(filename)
+
+	if err != nil {
+		return err
+	}
+
+	if err = proc.WriteReport(file); err != nil {
+		file.Close()
+		return err
+	}
+
+	return file.Close()
+}
+
+func quoteJSON(text string) string {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false) // keep characters like '&' in filenames readable
+
+	if err := encoder.Encode(text); err != nil {
+		return `""` // cannot happen for strings
+	}
+
+	return string(bytes.TrimSpace(buffer.Bytes()))
 }

@@ -28,6 +28,38 @@ While processing data, `vidsim` cahces the computed artifacts, using cached valu
 vidsim -d .my.cache.dir process <dir1> <dir2> ...
 ```
 
+### Full-screen UI
+
+When run in a terminal, `vidsim process` shows a full-screen UI with the progress and the groups of similar videos found so far. The JSON report is saved to the file specified with `-o`, or to `vidsim-report.json` in the current directory, **replacing the existing file**. If standard output is redirected, the report goes there when you quit.
+
+You can review similar videos as soon as they are found (press `r`) or once processing is over:
+
+| Key             | Action                                                                    |
+| --------------- | ------------------------------------------------------------------------- |
+| `↑` `↓`         | Choose a group                                                            |
+| `Tab` `←` `→`   | Choose a video in the group                                               |
+| `v`             | View frames of all videos in the group in an image viewer                 |
+| `o`             | Play all videos in the group in a video player                            |
+| `x`             | Mark the chosen video as a false positive match for the rest of the group |
+| `X`             | Mark all videos in the group as false positive matches                    |
+| `u`             | Undo the last marking                                                     |
+| `w`             | Save the report now                                                       |
+| `p`             | Pause or resume processing                                                |
+| `e`             | Show problems, e.g. files that could not be read                          |
+| `q`             | Stop processing or quit                                                   |
+
+Image viewer and video player are picked automatically. Use `--viewer` and `--player` options to choose others, e.g. `--viewer "feh --scale-down"`. The command gets all files of the group as arguments.
+
+When output is not a terminal, or when `-q`, `-v`, or `--debug` is used, `vidsim` writes simple progress lines to the standard error instead. Use `--ui plain` or `--ui full` to choose explicitly.
+
+### Stopping early
+
+Processing can be stopped at any time with `q` or `Ctrl-C`. The report is then generated for the matches found so far (unless comparing has not started yet, in which case an existing report is left alone). Running the same command again continues from where it stopped.
+
+### Summary
+
+At the end `vidsim` prints a summary and a chart with the distribution of comparison scores, which helps choosing the similarity threshold. The chart is most useful with an external comparison program, since the built-in logic only gives scores of `0` and `1`.
+
 ## Controlling frame generation
 
 By default `vidsim` calls `ffmpeg` to extract a single image frame from each video file. This behavior can be cusomized by specifying another external program or script via `-G` option. Such program is passed 3 command line arguments:

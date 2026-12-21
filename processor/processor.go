@@ -14,6 +14,7 @@ package processor
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -21,7 +22,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/abelikoff/vidsim/match"
 	"github.com/abelikoff/vidsim/state"
@@ -36,19 +36,20 @@ const (
 )
 
 type Processor struct {
-	numWorkers             int   // number of workers
+	numWorkers             int // number of workers
+	stateDirectory         string
 	frames                 []int // list of all frame IDs we will be processing
 	state                  state.State
 	stats                  util.StatsCollector
 	logger                 *logrus.Logger
-	clusterer              match.Clusterer  // responsible for clustering the matches
-	exclusionRxList        []*regexp.Regexp // exclude files matching patterns in this list
-	bucketMutex            sync.Mutex
-	QuietMode              bool                   // be really quiet (only show warnings and errors)
+	tracker                progressTracker        // current stage and activity
+	matches                matchBook              // matching pairs found so far
+	icons                  iconCache              // decoded frames, for the built-in matcher
+	exclusionRxList        []*regexp.Regexp       // exclude files matching patterns in this list
 	ExternalFramegenTool   string                 // Program to use for frame generation
 	ExternalComparisonTool string                 // Program to use for image comparison
 	ClusteringMethod       match.ClusteringMethod // Clustering method
-	OutputWriter           *bufio.Writer          // where to write the report (nil means stdout)
+	OutputWriter           *bufio.Writer          // where to dump the state (nil means stdout)
 	SimilarityThreshold    float32                // images with match score above the threshold are considered a match
 
 	ScorePrefix          string // Prefix to use for score records
@@ -73,6 +74,7 @@ func MakeProcessor(numWorkers int, stateDirectory string, scorePrefix string, lo
 
 	proc := new(Processor)
 	proc.numWorkers = numWorkers
+	proc.stateDirectory = stateDirectory
 	proc.logger = logger
 	proc.ChrTolerance = DefaultChrominanceTolerance
 	proc.PropTolerance = DefaultProportionTolerance
@@ -80,7 +82,8 @@ func MakeProcessor(numWorkers int, stateDirectory string, scorePrefix string, lo
 	proc.ClusteringMethod = match.Strict
 	proc.ScorePrefix = scorePrefix
 
-	proc.bucketMutex = sync.Mutex{}
+	proc.matches.pairs = make(map[framePair]matchInfo)
+	proc.tracker.workers = make([]WorkerStatus, numWorkers)
 
 	var err error
 	//proc.state, err = state.MakeEphemeralState(stateDirectory, logger)
@@ -137,43 +140,102 @@ func (proc *Processor) SetExclusionPatternFile(filename string) error {
 	return scanner.Err()
 }
 
-func (proc *Processor) Process(directories []string) error {
+// Scan directories, generate frames, and compare them.
+//
+// Processing can be interrupted by cancelling the context. This is not considered an error: everything
+// computed up to that point is kept and can be reported.
+
+func (proc *Processor) Process(ctx context.Context, directories []string) (err error) {
+	if err = proc.CheckDirectories(directories); err != nil {
+		return err
+	}
+
+	defer func() { proc.tracker.finish(err != nil || ctx.Err() != nil) }()
+	proc.tracker.setStage(StageScan)
+	files, err := proc.findVideoFiles(ctx, directories)
+
+	if err != nil || ctx.Err() != nil {
+		return err
+	}
+
+	proc.tracker.setStage(StageFrames)
+	proc.generateFrames(ctx, files)
+
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	proc.tracker.setStage(StageCompare)
+	proc.compareFrames(ctx)
+	return nil
+}
+
+func (proc *Processor) CheckDirectories(directories []string) error {
 	if len(directories) < 1 {
-		proc.logger.Fatal("No directories passed")
+		return errors.New("no directories passed")
 	}
-
-	if proc.clusterer == nil {
-		proc.clusterer = match.NewClusterer(proc.ClusteringMethod, proc.logger)
-	}
-
-	proc.stats.QuietMode = proc.QuietMode
-	canProceed := true
 
 	for _, dir := range directories {
 		info, err := os.Stat(dir)
 
 		if err != nil || !info.IsDir() {
-			proc.logger.Errorf("Not a proper directory: '%s'", dir)
-			canProceed = false
+			return fmt.Errorf("not a proper directory: '%s'", dir)
 		}
 	}
 
-	if !canProceed {
-		return errors.New("bad parameters passed")
-	}
-
-	proc.stats.NumFilesToProcess = proc.countVideoFiles(directories)
-	proc.generateFrames(directories)
-	proc.compareFrames()
-	proc.DebugDump()
-	proc.GenerateReport()
-
-	if proc.CompactState {
-		proc.state.Compact(&proc.stats.Compaction)
-	}
-
-	proc.ShowSummary()
 	return nil
+}
+
+// Name of the image file with the frame
+
+func (proc *Processor) FrameFile(frameID int) string {
+	return proc.state.GetFrameFile(frameID)
+}
+
+// Human-readable description of processing parameters
+
+type Settings struct {
+	Matcher        string
+	Threshold      string
+	Grouping       string
+	StateDirectory string
+	Workers        string
+}
+
+func (proc *Processor) Settings() Settings {
+	settings := Settings{
+		Matcher:        "built in",
+		Threshold:      fmt.Sprintf("%.2f", proc.SimilarityThreshold),
+		StateDirectory: proc.stateDirectory,
+		Workers:        strconv.Itoa(proc.numWorkers),
+	}
+
+	if proc.ExternalComparisonTool != "" {
+		settings.Matcher = proc.ExternalComparisonTool
+	}
+
+	switch proc.ClusteringMethod {
+	case match.None:
+		settings.Grouping = "none"
+	case match.Strict:
+		settings.Grouping = "strict"
+	case match.Loose:
+		settings.Grouping = "union"
+	}
+
+	return settings
+}
+
+// Finish working with the state: compact it if requested and close it.
+
+func (proc *Processor) CompactAndClose(compact bool) {
+	if compact {
+		var compaction util.CompactionStats
+		proc.state.Compact(&compaction)
+		proc.stats.Update(func(stats *util.Stats) { stats.Compaction = compaction })
+	}
+
+	proc.state.Close()
 }
 
 func (proc *Processor) Unmatch(files []string) error {
@@ -356,37 +418,53 @@ func (proc *Processor) DumpState() error {
 	return proc.state.Dump(writer)
 }
 
-func (proc *Processor) ShowSummary() {
-	if err := proc.stats.ShowSummary(); err != nil {
-		proc.logger.Errorf("inconsistent statistics: %s", err)
-	}
-}
+// Find all video files in given directories. Files reachable via more than one directory are only listed once.
 
-func (proc *Processor) countVideoFiles(directories []string) int {
-	var numFiles int
+func (proc *Processor) findVideoFiles(ctx context.Context, directories []string) ([]string, error) {
+	var files []string
+	seen := make(map[string]bool)
 
-	for _, dir := range directories {
-		filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+	for idx, dir := range directories {
+		proc.stats.Update(func(stats *util.Stats) {
+			stats.Folders = append(stats.Folders, util.FolderCount{Path: dir})
+		})
+
+		err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
 				return err
 			}
 
-			if !info.IsDir() && proc.isEligibleFile(path) {
-				numFiles++
+			if ctx.Err() != nil {
+				return filepath.SkipAll
 			}
 
+			if info.IsDir() || !proc.isEligibleFile(path) {
+				return nil
+			}
+
+			if proc.UseAbsolutePaths {
+				if path, err = normalizePath(path); err != nil {
+					return err
+				}
+			}
+
+			if seen[path] {
+				return nil
+			}
+
+			seen[path] = true
+			files = append(files, path)
+			proc.stats.Update(func(stats *util.Stats) {
+				stats.NumFilesToProcess++
+				stats.Folders[idx].NumFiles++
+			})
 			return nil
 		})
+
+		if err != nil {
+			return nil, fmt.Errorf("failed to traverse directory '%s': %w", dir, err)
+		}
 	}
 
-	return numFiles
-}
-
-func (proc *Processor) DebugDump() {
-	if !proc.DebugMode {
-		return
-	}
-
-	proc.state.DebugDump()
-	proc.clusterer.DebugDump()
+	return files, nil
 }
