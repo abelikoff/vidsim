@@ -203,7 +203,7 @@ func (proc *Processor) markPairs(pairs []framePair) int {
 
 	for _, pair := range pairs {
 		if info, found := book.pairs[pair]; found {
-			proc.state.SetComparisonScore(pair[0], pair[1], 0, true)
+			proc.state.SetComparisonScore(pair[0], pair[1], info.score, true) // the score is kept for --ignore_false_positives
 			marked[pair] = info
 			delete(book.pairs, pair)
 		}

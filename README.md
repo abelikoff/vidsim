@@ -110,6 +110,10 @@ To mark a set of video files as pairwise false positives, use the `unmatch` comm
 vidsim -d .my.cache.dir unmatch <video_file1> <video_file2> ...
 ```
 
+Videos can also be marked in the full-screen UI's review mode (`x` and `X`).
+
+To see marked pairs again, as if they were never marked, pass `--ignore_false_positives`. The marks themselves stay in place for later runs. Older versions did not keep the score of a marked pair, so this option compares such pairs again.
+
 ## State management
 
 ### Multiple runs with different image comparison parameters

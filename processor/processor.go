@@ -264,7 +264,7 @@ func (proc *Processor) Unmatch(files []string) error {
 				continue
 			}
 
-			proc.state.SetComparisonScore(frameID1, frameID2, 0, true)
+			proc.markFalsePositive(frameID1, frameID2)
 		}
 	}
 
@@ -319,11 +319,23 @@ func (proc *Processor) UnmatchAll(files []string) error {
 				continue
 			}
 
-			proc.state.SetComparisonScore(targetID, otherID, 0, true)
+			proc.markFalsePositive(targetID, otherID)
 		}
 	}
 
 	return nil
+}
+
+// Mark a pair as not a match, keeping its score (if known) for --ignore_false_positives.
+// A pair that was never compared gets 0, which means "unknown" for a false positive.
+func (proc *Processor) markFalsePositive(frameID1, frameID2 int) {
+	score, _, found := proc.state.GetComparisonScore(frameID1, frameID2)
+
+	if !found {
+		score = 0
+	}
+
+	proc.state.SetComparisonScore(frameID1, frameID2, score, true)
 }
 
 // Peek functionality

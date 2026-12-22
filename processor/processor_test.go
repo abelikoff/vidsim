@@ -225,6 +225,71 @@ func TestMarkAndUndo(t *testing.T) {
 	proc.CompactAndClose(false)
 }
 
+func TestIgnoreFalsePositives(t *testing.T) {
+	fix := makeFixture(t, sampleVideos)
+	all := [][]string{{"a \"3\" & <x>.mp4", "a1.mp4", "a2.mp4"}, {"b1.mkv", "b2.mkv"}}
+	withoutB := all[:1]
+
+	run := func(ignore bool, expected [][]string, expectedCacheHits int) *Processor {
+		t.Helper()
+		proc := fix.processor(t)
+		proc.IgnoreFalsePositives = ignore
+		process(t, proc, fix.videos)
+
+		if names := groupNames(proc); !reflect.DeepEqual(names, expected) {
+			t.Errorf("ignore=%v: unexpected groups: %q", ignore, names)
+		}
+
+		if hits := proc.Progress().Stats.NumCacheHits; hits != expectedCacheHits {
+			t.Errorf("ignore=%v: expected %d cache hits, got %d", ignore, expectedCacheHits, hits)
+		}
+
+		return proc
+	}
+
+	checkScore := func(proc *Processor, pair []int, expected float32) {
+		t.Helper()
+
+		if score, falsePositive, found := proc.state.GetComparisonScore(pair[0], pair[1]); !found || !falsePositive || score != expected {
+			t.Errorf("expected a false positive with score %v, got %v %v %v", expected, score, falsePositive, found)
+		}
+	}
+
+	// Marking keeps the score
+
+	proc := run(false, all, 0)
+	groups, _ := proc.Groups()
+	pairB := groups[1].FrameIDs
+	proc.MarkGroup(groups[1])
+	checkScore(proc, pairB, 0.9)
+	proc.CompactAndClose(false)
+
+	proc = run(false, withoutB, 15)
+	proc.CompactAndClose(false)
+	proc = run(true, all, 15)
+
+	// A pair marked by an older version has no score: it is compared again, and stays marked
+
+	proc.state.SetComparisonScore(pairB[0], pairB[1], 0, true)
+	proc.CompactAndClose(false)
+	proc = run(false, withoutB, 15)
+	proc.CompactAndClose(false)
+	proc = run(true, all, 14)
+	checkScore(proc, pairB, 0.9)
+
+	// So does the unmatch command
+
+	groups, _ = proc.Groups()
+
+	if err := proc.Unmatch(groups[0].Files[1:]); err != nil {
+		t.Fatal(err)
+	}
+
+	checkScore(proc, groups[0].FrameIDs[1:], 0.9)
+	proc.CompactAndClose(false)
+	run(true, all, 15).CompactAndClose(false)
+}
+
 func TestStopAndContinue(t *testing.T) {
 	contents := make(map[string]string)
 

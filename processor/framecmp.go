@@ -29,19 +29,25 @@ const internalBatchSize = 256
 
 // fcmpRequest asks to compare one frame with each of several others.
 type fcmpRequest struct {
-	frameID1  int
-	frameIDs2 []int
+	frameID1 int
+	others   []fcmpOther
+}
+
+type fcmpOther struct {
+	frameID       int
+	falsePositive bool // marked as not a match: the new score must keep the mark
 }
 
 type fcmpResponse struct {
-	frameID1 int
-	frameID2 int
-	score    float32
-	err      error
+	frameID1      int
+	frameID2      int
+	falsePositive bool
+	score         float32
+	err           error
 }
 
 func (req fcmpRequest) String() string {
-	return fmt.Sprintf("<fcmpRequest: %d <> %v >", req.frameID1, req.frameIDs2)
+	return fmt.Sprintf("<fcmpRequest: %d <> %v >", req.frameID1, req.others)
 }
 
 func (rsp fcmpResponse) String() string {
@@ -98,7 +104,7 @@ func (proc *Processor) generateComparisonJobs(ctx context.Context, requestQueue 
 		batchSize = 1
 	}
 
-	var batch []int
+	var batch []fcmpOther
 
 	send := func(frameID1 int) bool {
 		if len(batch) == 0 {
@@ -106,7 +112,7 @@ func (proc *Processor) generateComparisonJobs(ctx context.Context, requestQueue 
 		}
 
 		select {
-		case requestQueue <- fcmpRequest{frameID1: frameID1, frameIDs2: batch}:
+		case requestQueue <- fcmpRequest{frameID1: frameID1, others: batch}:
 			batch = nil
 			return true
 		case <-ctx.Done():
@@ -125,12 +131,15 @@ func (proc *Processor) generateComparisonJobs(ctx context.Context, requestQueue 
 			frameID2 := proc.frames[jj]
 			score, falsePositive, found := proc.state.GetComparisonScore(frameID1, frameID2)
 
-			if found {
+			// Pairs marked by older versions lost their score, which matters when false
+			// positives are ignored: compare those again.
+
+			if found && !(falsePositive && proc.IgnoreFalsePositives && score <= 0) {
 				proc.recordCachedResult(frameID1, frameID2, score, falsePositive)
 				continue
 			}
 
-			batch = append(batch, frameID2)
+			batch = append(batch, fcmpOther{frameID: frameID2, falsePositive: found && falsePositive})
 
 			if len(batch) == batchSize && !send(frameID1) {
 				return
@@ -153,7 +162,7 @@ func (proc *Processor) processComparisonResults(responseQueue chan fcmpResponse)
 		numResponses++
 
 		if response.err == nil {
-			proc.state.SetComparisonScore(response.frameID1, response.frameID2, response.score, false)
+			proc.state.SetComparisonScore(response.frameID1, response.frameID2, response.score, response.falsePositive)
 			proc.recordResult(response.frameID1, response.frameID2, response.score, false)
 		} else {
 			file1, _ := proc.state.GetVideoFile(response.frameID1)
@@ -176,19 +185,20 @@ func (proc *Processor) fcmpWorker(ctx context.Context, requestQueue chan fcmpReq
 	for req := range requestQueue {
 		file1 := proc.state.GetFrameFile(req.frameID1)
 
-		for _, frameID2 := range req.frameIDs2 {
+		for _, other := range req.others {
 			if ctx.Err() != nil { // stopping: skip the rest, but keep draining the queue
 				break
 			}
 
-			file2 := proc.state.GetFrameFile(frameID2)
+			file2 := proc.state.GetFrameFile(other.frameID)
 			score, err := proc.compareImageFiles(ctx, file1, file2)
 
 			if err != nil && ctx.Err() != nil { // failures caused by the interruption are not real ones
 				break
 			}
 
-			responseQueue <- fcmpResponse{frameID1: req.frameID1, frameID2: frameID2, score: score, err: err}
+			responseQueue <- fcmpResponse{frameID1: req.frameID1, frameID2: other.frameID,
+				falsePositive: other.falsePositive, score: score, err: err}
 		}
 	}
 }
