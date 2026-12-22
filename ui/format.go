@@ -118,6 +118,28 @@ func fitPath(path string, width int) string {
 	return path
 }
 
+// Split a path into lines of at most the given width, breaking after a "/" where it can.
+
+func wrapPath(path string, width int) []string {
+	path = clean(path)
+	var lines []string
+
+	for ansi.StringWidth(path) > width && width > 0 {
+		line := ansi.Truncate(path, width, "")
+
+		// Break after the last slash, unless that leaves the line mostly empty
+
+		if slash := strings.LastIndex(line, "/"); slash >= 0 && ansi.StringWidth(line[:slash+1]) > width/2 {
+			line = line[:slash+1]
+		}
+
+		lines = append(lines, line)
+		path = path[len(line):]
+	}
+
+	return append(lines, path)
+}
+
 // Make text occupy exactly the given number of cells.
 
 func fit(text string, width int) string {

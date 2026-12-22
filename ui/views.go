@@ -507,7 +507,7 @@ func (m *model) groupDetails(width int) []string {
 	lines := m.heading(m.style.bright.Render(plural(len(group.Files), "similar video")), m.style.dim.Render(note), width)
 	lines = append(lines, m.style.dim.Render(fit("  #", markWidth)+fit("Video", nameWidth)+
 		fitRight("Size", sizeWidth)+fitRight("Modified", dateWidth)))
-	available := max(1, m.height-len(lines)-12)
+	available := max(1, m.height-len(lines)-13)
 	top := max(0, min(m.selectedFile-available/2, len(group.Files)-available))
 
 	for ii := top; ii < min(len(group.Files), top+available); ii++ {
@@ -539,8 +539,78 @@ func (m *model) groupDetails(width int) []string {
 	return append(lines, "",
 		hint("v", "view the frames of all these videos"),
 		hint("o", "play all these videos"),
+		hint("l", "list the full names of these videos"),
 		hint("x", "the selected video doesn't belong here"),
 		hint("X", "none of these videos match each other"))
+}
+
+// File list lines for the selected group: names are never shortened, long ones continue
+// on the next line.
+
+func (m *model) fileList(width int) []string {
+	group, found := m.currentGroup()
+
+	if !found {
+		return nil
+	}
+
+	const markWidth = 5
+	var lines []string
+
+	for ii, file := range group.Files {
+		mark := fmt.Sprintf("  %-3d", ii+1)
+		style := func(text string) string { return text }
+
+		if ii == m.selectedFile {
+			mark = fmt.Sprintf("> %-3d", ii+1)
+			style = func(text string) string { return m.style.accent.Bold(true).Render(text) }
+		}
+
+		if width <= markWidth+1 {
+			lines = append(lines, mark+fitPath(file, width-markWidth))
+			continue
+		}
+
+		for jj, part := range wrapPath(file, width-markWidth) {
+			if jj > 0 {
+				mark = strings.Repeat(" ", markWidth)
+			}
+
+			lines = append(lines, style(mark+part))
+		}
+	}
+
+	return lines
+}
+
+// How many file list lines fit on the screen.
+
+func (m *model) fileListHeight() int {
+	return max(1, m.height-1-len(m.header())-2-1) // heading, and a line for scrolling hints
+}
+
+func (m *model) filesView() []string {
+	lines := m.header()
+	group, found := m.currentGroup()
+
+	if !found {
+		return append(lines, "No similar videos found yet.")
+	}
+
+	note := fmt.Sprintf("group %s of %s", count(m.selectedGroup+1), count(len(m.groups)))
+	lines = append(lines, m.heading(m.style.bright.Render(plural(len(group.Files), "similar video")),
+		m.style.dim.Render(note), m.width)...)
+	list := m.fileList(m.width)
+	height := m.fileListHeight()
+	top := max(0, min(m.filesTop, len(list)-height))
+	lines = append(lines, list[top:min(len(list), top+height)]...)
+
+	if len(list) > height {
+		lines = append(lines, m.style.dim.Render(fmt.Sprintf("     lines %d-%d of %d", top+1,
+			min(len(list), top+height), len(list))))
+	}
+
+	return lines
 }
 
 func (m *model) problemsView() []string {
@@ -575,6 +645,7 @@ func (m *model) helpView() []string {
 	section("Anywhere",
 		"p", "pause or resume",
 		"e", "show problems",
+		"s", "save the report with the matches found so far",
 		"q", "stop and save the matches found so far; quit when finished")
 	section("While comparing",
 		"r", "review the groups found so far")
@@ -583,10 +654,10 @@ func (m *model) helpView() []string {
 		"tab, left, right", "choose a video in the group",
 		"v", "view frames of all videos in the group",
 		"o", "play all videos in the group",
+		"l", "list the full names of the videos in the group",
 		"x", "the selected video is not a match for the others",
 		"X", "none of the videos in the group match",
 		"u", "undo the last x or X",
-		"w", "save the report now",
 		"r", "back to progress")
 	return lines
 }
@@ -605,6 +676,13 @@ func (m *model) footer() string {
 	case screenProblems, screenHelp:
 		hint("esc", "back")
 		return strings.Join(parts, "   ")
+	case screenFiles:
+		if len(m.fileList(m.width)) > m.fileListHeight() {
+			hint("↑↓", "scroll")
+		}
+
+		hint("esc", "back")
+		return strings.Join(parts, "   ")
 	case screenReview:
 		if len(m.groups) > 0 {
 			hint("↑↓", "group")
@@ -613,7 +691,7 @@ func (m *model) footer() string {
 		}
 
 		if m.options.ReportFile != "" {
-			hint("w", "save report")
+			hint("s", "save")
 		}
 
 		if !m.finished {
@@ -621,6 +699,10 @@ func (m *model) footer() string {
 		}
 	case screenProgress:
 		hint("r", "review")
+
+		if m.options.ReportFile != "" && m.progress.Stage >= processor.StageCompare {
+			hint("s", "save")
+		}
 	}
 
 	if problems := m.options.Problems.Count(); problems > 0 {

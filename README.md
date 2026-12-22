@@ -43,10 +43,11 @@ You can review similar videos as soon as they are found (press `r`) or once proc
 | `Tab` `←` `→`   | Choose a video in the group                                               |
 | `v`             | View frames of all videos in the group in an image viewer                 |
 | `o`             | Play all videos in the group in a video player                            |
+| `l`             | List the full names of all videos in the group                            |
 | `x`             | Mark the chosen video as a false positive match for the rest of the group |
 | `X`             | Mark all videos in the group as false positive matches                    |
 | `u`             | Undo the last marking                                                     |
-| `w`             | Save the report now                                                       |
+| `s`             | Save the report with the matches found so far (also while comparing)      |
 | `p`             | Pause or resume processing                                                |
 | `e`             | Show problems, e.g. files that could not be read                          |
 | `q`             | Stop processing or quit                                                   |

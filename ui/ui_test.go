@@ -148,7 +148,7 @@ func TestViewSize(t *testing.T) {
 	problems := new(processor.ProblemCollector)
 
 	for _, size := range [][2]int{{200, 60}, {120, 36}, {100, 30}, {80, 24}, {40, 10}, {10, 3}, {1, 1}} {
-		for _, shown := range []screen{screenReview, screenProblems, screenHelp} {
+		for _, shown := range []screen{screenReview, screenProblems, screenHelp, screenFiles} {
 			for _, groups := range [][]processor.Group{nil, {group}} {
 				m := &model{style: makeStyles(lipgloss.NewRenderer(new(bytes.Buffer))), width: size[0], height: size[1],
 					screen: shown, files: make(map[string]fileInfo), options: Options{Problems: problems, Directories: []string{"dir"}}}
@@ -192,5 +192,119 @@ func TestSelectionIsKept(t *testing.T) {
 
 	if _, found := m.currentGroup(); found {
 		t.Error("nothing is supposed to be selected")
+	}
+}
+
+func TestFileList(t *testing.T) {
+	long := "/videos/" + strings.Repeat("very long folder name/", 6) + "the video.mp4"
+	group := processor.Group{FrameIDs: []int{1, 2, 3}, Files: []string{"short.mp4", long, "third.mp4"}}
+	m := &model{style: makeStyles(lipgloss.NewRenderer(new(bytes.Buffer))), width: 60, height: 24,
+		screen: screenReview, files: make(map[string]fileInfo), options: Options{Problems: new(processor.ProblemCollector)}}
+	m.setGroups([]processor.Group{group})
+
+	m.handleKey("l")
+
+	if m.screen != screenFiles {
+		t.Fatalf("l should open the file list, screen is %d", m.screen)
+	}
+
+	lines := m.fileList(m.width)
+
+	if strings.TrimSpace(lines[0]) != "> 1  short.mp4" {
+		t.Errorf("unexpected first line %q", lines[0])
+	}
+
+	// A long name continues on the following lines, without anything left out
+
+	var joined string
+
+	for _, line := range lines[1 : len(lines)-1] {
+		if ansi.StringWidth(line) > m.width {
+			t.Errorf("line too wide: %q", line)
+		}
+
+		joined += strings.TrimSpace(line[min(len(line), 5):])
+	}
+
+	if strings.ReplaceAll(long, " ", "") != strings.ReplaceAll(joined, " ", "") || len(lines) < 4 {
+		t.Errorf("long name was not kept whole: %q", lines)
+	}
+
+	if !strings.Contains(m.View(), "short.mp4") {
+		t.Error("the file list is not shown")
+	}
+
+	m.handleKey("l")
+
+	if m.screen != screenReview {
+		t.Errorf("l should close the file list, screen is %d", m.screen)
+	}
+
+	// Right and tab move between videos, l doesn't any more
+
+	m.handleKey("right")
+
+	if m.selectedFile != 1 {
+		t.Errorf("right should choose the next video, got %d", m.selectedFile)
+	}
+}
+
+func TestSaveKey(t *testing.T) {
+	m := &model{style: makeStyles(lipgloss.NewRenderer(new(bytes.Buffer))), width: 80, height: 24,
+		screen: screenProgress, files: make(map[string]fileInfo),
+		options: Options{Problems: new(processor.ProblemCollector), ReportFile: "report.json"}}
+	m.progress.Stage = processor.StageFrames
+
+	if cmd := m.handleKey("s"); cmd != nil || !strings.Contains(m.status, "Nothing to save") {
+		t.Errorf("nothing should be saved before comparing starts: %q", m.status)
+	}
+
+	if !strings.Contains(m.View(), "Nothing to save") {
+		t.Error("the progress screen should show the status")
+	}
+
+	m.statusTime = time.Now().Add(-statusDuration)
+
+	if strings.Contains(m.View(), "Nothing to save") {
+		t.Error("the status should go away after a while")
+	}
+
+	m.options.ReportFile = ""
+	m.progress.Stage = processor.StageCompare
+
+	if cmd := m.handleKey("s"); cmd != nil || !strings.Contains(m.status, "standard output") {
+		t.Errorf("there is no file to save to: %q", m.status)
+	}
+
+	m.options.ReportFile = "report.json"
+	m.saving = true
+
+	if cmd := m.handleKey("s"); cmd != nil {
+		t.Error("a report that is being saved shouldn't be saved again at the same time")
+	}
+
+	m.saving = false
+
+	if cmd := m.handleKey("s"); cmd == nil || !m.saving {
+		t.Error("s should save the report while comparing")
+	}
+}
+
+func TestWrapPath(t *testing.T) {
+	cases := []struct {
+		path     string
+		width    int
+		expected []string
+	}{
+		{"short.mp4", 20, []string{"short.mp4"}},
+		{"videos/summer trip/day one.mp4", 20, []string{"videos/summer trip/", "day one.mp4"}},
+		{"a/averyveryverylongname.mp4", 10, []string{"a/averyver", "yverylongn", "ame.mp4"}},
+		{"日本語/日本語.mp4", 8, []string{"日本語/", "日本語.m", "p4"}},
+	}
+
+	for _, c := range cases {
+		if lines := wrapPath(c.path, c.width); !reflect.DeepEqual(lines, c.expected) {
+			t.Errorf("%q at %d: %q", c.path, c.width, lines)
+		}
 	}
 }

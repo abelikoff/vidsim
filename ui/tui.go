@@ -43,9 +43,11 @@ const (
 	screenReview
 	screenProblems
 	screenHelp
+	screenFiles // full names of the files in the selected group
 )
 
 const refreshInterval = 200 * time.Millisecond
+const statusDuration = 5 * time.Second // how long the progress screen shows the status
 
 type tickMsg time.Time
 
@@ -84,7 +86,7 @@ type model struct {
 
 	width, height int
 	screen        screen
-	previous      screen // to go back to from problems and help
+	previous      screen // to go back to from problems, help and files
 	progress      processor.Progress
 	finished      bool // processing is over, one way or another
 	stopping      bool
@@ -100,11 +102,13 @@ type model struct {
 	files           map[string]fileInfo
 
 	problemsTop   int
+	filesTop      int  // first line shown in the file list
 	savedRevision int  // revision of the last saved report (-1 if there was none)
 	saving        bool // a report is being saved
 	quitting      bool // quit as soon as the report is saved
 	status        string
 	statusIsError bool
+	statusTime    time.Time // the progress screen shows the status only for a while
 
 	samples    []rateSample
 	speeds     []float64 // new comparisons per second, one value per second
@@ -244,11 +248,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) note(text string) {
-	m.status, m.statusIsError = text, false
+	m.status, m.statusIsError, m.statusTime = text, false, time.Now()
 }
 
 func (m *model) fail(text string) {
-	m.status, m.statusIsError = text, true
+	m.status, m.statusIsError, m.statusTime = text, true, time.Now()
 }
 
 // Get up to date information about the progress.
@@ -399,10 +403,28 @@ func (m *model) saveReport(asked bool) tea.Cmd {
 	}
 }
 
+// Save the report with the matches found so far, at the user's request.
+
+func (m *model) askToSave() tea.Cmd {
+	switch {
+	case m.options.ReportFile == "":
+		m.note("The report goes to standard output when you quit")
+	case m.progress.Stage < processor.StageCompare:
+		m.note("Nothing to save yet: comparing hasn't started")
+	case m.saving:
+		m.note("Saving the report...")
+	default:
+		m.note("Saving the report...")
+		return m.saveReport(true)
+	}
+
+	return nil
+}
+
 func (m *model) handleKey(key string) tea.Cmd {
 	switch key {
 	case "ctrl+c", "q":
-		if key == "q" && (m.screen == screenProblems || m.screen == screenHelp) {
+		if key == "q" && (m.screen == screenProblems || m.screen == screenHelp || m.screen == screenFiles) {
 			m.screen = m.previous
 			return nil
 		}
@@ -435,6 +457,11 @@ func (m *model) handleKey(key string) tea.Cmd {
 		}
 
 		return nil
+
+	case "s", "w": // w is how it was done in version 2.7
+		if m.screen == screenProgress || m.screen == screenReview {
+			return m.askToSave()
+		}
 	}
 
 	switch m.screen {
@@ -447,6 +474,8 @@ func (m *model) handleKey(key string) tea.Cmd {
 		return m.handleReviewKey(key)
 	case screenProblems:
 		m.handleProblemsKey(key)
+	case screenFiles:
+		m.handleFilesKey(key)
 	case screenHelp:
 		if key == "esc" || key == "enter" {
 			m.screen = m.previous
@@ -470,6 +499,28 @@ func (m *model) openOverlay(overlay screen) {
 
 	m.screen = overlay
 	m.problemsTop = 0
+	m.filesTop = 0
+}
+
+func (m *model) handleFilesKey(key string) {
+	switch key {
+	case "up", "k":
+		m.filesTop--
+	case "down", "j":
+		m.filesTop++
+	case "pgup":
+		m.filesTop -= 10
+	case "pgdown", " ":
+		m.filesTop += 10
+	case "home", "g":
+		m.filesTop = 0
+	case "end", "G":
+		m.filesTop = len(m.fileList(m.width))
+	case "esc", "enter", "l":
+		m.screen = m.previous
+	}
+
+	m.filesTop = max(0, min(m.filesTop, len(m.fileList(m.width))-m.fileListHeight()))
 }
 
 func (m *model) handleProblemsKey(key string) {
@@ -521,13 +572,6 @@ func (m *model) handleReviewKey(key string) tea.Cmd {
 
 		m.note("Restored the last match you marked")
 		return m.regroup()
-	case "w":
-		if m.options.ReportFile == "" {
-			m.note("The report goes to standard output when you quit")
-			return nil
-		}
-
-		return m.saveReport(true)
 	}
 
 	group, found := m.currentGroup()
@@ -537,10 +581,12 @@ func (m *model) handleReviewKey(key string) tea.Cmd {
 	}
 
 	switch key {
-	case "tab", "right", "l":
+	case "tab", "right":
 		m.selectedFile = (m.selectedFile + 1) % len(group.Files)
-	case "shift+tab", "left", "h":
+	case "shift+tab", "left":
 		m.selectedFile = (m.selectedFile + len(group.Files) - 1) % len(group.Files)
+	case "l":
+		m.openOverlay(screenFiles)
 	case "v", "enter":
 		m.note("Opening frames...")
 		return m.viewFrames(group)
@@ -635,6 +681,8 @@ func (m *model) View() string {
 		lines = m.problemsView()
 	case screenHelp:
 		lines = m.helpView()
+	case screenFiles:
+		lines = m.filesView()
 	}
 
 	// Never exceed the terminal, otherwise its contents would be garbled
@@ -647,6 +695,16 @@ func (m *model) View() string {
 
 	for len(lines) < bodyHeight {
 		lines = append(lines, "")
+	}
+
+	// The progress screen has no room of its own for the status: it borrows the last line for a while
+
+	if m.screen == screenProgress && m.status != "" && time.Since(m.statusTime) < statusDuration {
+		if m.statusIsError {
+			lines[bodyHeight-1] = m.style.alert.Render(clean(m.status))
+		} else {
+			lines[bodyHeight-1] = m.status
+		}
 	}
 
 	lines = append(lines, m.footer())
