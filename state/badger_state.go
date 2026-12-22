@@ -21,7 +21,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/abelikoff/vidsim/util"
+	"github.com/abelikoff/vidsim/v2/util"
 	"github.com/dgraph-io/badger/v3"
 	"github.com/sirupsen/logrus"
 )

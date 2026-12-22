@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/abelikoff/vidsim/util"
+	"github.com/abelikoff/vidsim/v2/util"
 	"github.com/sirupsen/logrus"
 )
 

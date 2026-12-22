@@ -12,4 +12,4 @@
 
 package cmd
 
-var VersionString = "1.16.4"
+var VersionString = "2.7.0"

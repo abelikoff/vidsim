@@ -5,8 +5,11 @@
 ## Installation
 
 ```sh
-go install github.com/abelikoff/vidsim@latest
+go install github.com/abelikoff/vidsim/v2@latest
 ```
+
+> [!NOTE]
+> Version 2 changed the module path. `go install github.com/abelikoff/vidsim@latest` stays on 1.16.4; use the command above to get version 2.
 
 > [!NOTE] > `vidsim` uses `ffmpeg` tool for frame generation, so make sure the latter is installed as well.
 

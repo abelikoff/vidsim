@@ -1,4 +1,4 @@
-module github.com/abelikoff/vidsim
+module github.com/abelikoff/vidsim/v2
 
 go 1.23.0
 

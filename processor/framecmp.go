@@ -18,7 +18,7 @@ import (
 	"math/rand"
 	"sync"
 
-	"github.com/abelikoff/vidsim/util"
+	"github.com/abelikoff/vidsim/v2/util"
 )
 
 // internalBatchSize is how many pairs from one row of the comparison matrix a worker

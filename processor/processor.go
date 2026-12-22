@@ -23,9 +23,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/abelikoff/vidsim/match"
-	"github.com/abelikoff/vidsim/state"
-	"github.com/abelikoff/vidsim/util"
+	"github.com/abelikoff/vidsim/v2/match"
+	"github.com/abelikoff/vidsim/v2/state"
+	"github.com/abelikoff/vidsim/v2/util"
 	"github.com/sirupsen/logrus"
 )
 

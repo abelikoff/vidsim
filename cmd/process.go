@@ -15,8 +15,8 @@ package cmd
 import (
 	"runtime"
 
-	"github.com/abelikoff/vidsim/match"
-	"github.com/abelikoff/vidsim/processor"
+	"github.com/abelikoff/vidsim/v2/match"
+	"github.com/abelikoff/vidsim/v2/processor"
 	"github.com/spf13/cobra"
 )
 

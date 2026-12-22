@@ -13,7 +13,7 @@
 package main
 
 import (
-	"github.com/abelikoff/vidsim/cmd"
+	"github.com/abelikoff/vidsim/v2/cmd"
 )
 
 func main() {

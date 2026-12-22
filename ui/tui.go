@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/abelikoff/vidsim/processor"
+	"github.com/abelikoff/vidsim/v2/processor"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
