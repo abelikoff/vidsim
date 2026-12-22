@@ -2,7 +2,6 @@
 
 # Utility script for generating an image frame out of the video file.
 
-
 if [[ $# -ne 3 ]]; then
     exec 1>&2
     echo "Usage:  $(basename $0)  <video_file>  <frame_file>  <offset>
@@ -23,16 +22,16 @@ $(basename $0) also supports the following options via environment variables:
     - topcorners: Upper two corners of a 3x3 grid
     - <not set>: Use full frame
 
-- FRAMEGEN_GRAYSCALE - when set, convert to grayscale.
-
-- FRAMEGEN_SCALE - when set, defines the output frame size (default is ${scale})
+- FRAMEGEN_GRAYSCALE          - when set, convert to grayscale.
+- FRAMEGEN_OVERRIDE_OFFSET    - when set, it specifies the time offset in the video file.
+- FRAMEGEN_SCALE              - when set, defines the output frame size (default is ${scale})
 " >&2
     exit 1
 fi
 
 readonly video_file="$1"
 readonly frame_file="$2"
-readonly offset="$3"
+readonly offset="${FRAMEGEN_OVERRIDE_OFFSET:-$3}"
 readonly scale="${FRAMEGEN_SCALE:-500:500}"
 readonly ffmpeg_common_opts="-hide_banner -loglevel quiet -y"
 
