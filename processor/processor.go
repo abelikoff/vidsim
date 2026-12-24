@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/abelikoff/vidsim/v2/imgsim"
 	"github.com/abelikoff/vidsim/v2/match"
 	"github.com/abelikoff/vidsim/v2/state"
 	"github.com/abelikoff/vidsim/v2/util"
@@ -30,9 +31,7 @@ import (
 )
 
 const (
-	DefaultChrominanceTolerance = 1.0
-	DefaultProportionTolerance  = 1.0
-	DefaultSimilarityThreshold  = 0.7
+	DefaultSimilarityThreshold = float32(imgsim.DefaultThreshold)
 )
 
 type Processor struct {
@@ -44,7 +43,7 @@ type Processor struct {
 	logger                 *logrus.Logger
 	tracker                progressTracker        // current stage and activity
 	matches                matchBook              // matching pairs found so far
-	icons                  iconCache              // decoded frames, for the built-in matcher
+	matcher                *imgsim.Engine         // stateful built-in structural image matcher
 	exclusionRxList        []*regexp.Regexp       // exclude files matching patterns in this list
 	ExternalFramegenTool   string                 // Program to use for frame generation
 	ExternalComparisonTool string                 // Program to use for image comparison
@@ -57,14 +56,6 @@ type Processor struct {
 	IgnoreFalsePositives bool   // Treat false positives as matches
 	CompactState         bool   // Whether to compact state after processing
 	DebugMode            bool   // Enable debug mode
-
-	// These two parameters govern the image comparison.
-	// See https://pkg.go.dev/github.com/vitali-fedulov/images4@v1.3.1#CustomCoefficients for more details.
-	//
-	// In general, values < 1 mean more strict comparison, whereas > 1 means more lax one.
-
-	ChrTolerance  float64 // Luma and Chrominance tolerance
-	PropTolerance float64 // proportion tolerance
 }
 
 func MakeProcessor(numWorkers int, stateDirectory string, scorePrefix string, logger *logrus.Logger) *Processor {
@@ -76,11 +67,10 @@ func MakeProcessor(numWorkers int, stateDirectory string, scorePrefix string, lo
 	proc.numWorkers = numWorkers
 	proc.stateDirectory = stateDirectory
 	proc.logger = logger
-	proc.ChrTolerance = DefaultChrominanceTolerance
-	proc.PropTolerance = DefaultProportionTolerance
 	proc.SimilarityThreshold = DefaultSimilarityThreshold
 	proc.ClusteringMethod = match.Strict
 	proc.ScorePrefix = scorePrefix
+	proc.matcher = imgsim.NewEngine(imgsim.Options{CacheDir: stateDirectory})
 
 	proc.matches.pairs = make(map[framePair]matchInfo)
 	proc.tracker.workers = make([]WorkerStatus, numWorkers)

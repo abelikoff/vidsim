@@ -20,6 +20,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/abelikoff/vidsim/v2/util"
 	"github.com/dgraph-io/badger/v3"
@@ -424,7 +425,7 @@ func (state *BadgerBackedState) Compact(stats *util.CompactionStats) error {
 		state.logger.Errorf("Error during log garbage compaction: %v", err)
 	}
 
-	// Step 4 - clean up stale image files
+	// Step 4 - clean up stale image files and descriptor sidecars
 
 	state.logger.Debug("STAGE 4: removing stale image files")
 	files, err := filepath.Glob(filepath.Join(state.dataDirectory, "*.jpg"))
@@ -441,6 +442,15 @@ func (state *BadgerBackedState) Compact(stats *util.CompactionStats) error {
 				state.logger.Debugf("Deleting stale image file '%s'", imageFile)
 				os.Remove(imageFile)
 				numImageFilesDeleted++
+			}
+		}
+	}
+
+	if sidecars, err := filepath.Glob(filepath.Join(state.dataDirectory, "*.imgsim")); err == nil {
+		for _, sidecarFile := range sidecars {
+			if !validImages[strings.TrimSuffix(sidecarFile, ".imgsim")] {
+				state.logger.Debugf("Deleting stale descriptor sidecar '%s'", sidecarFile)
+				os.Remove(sidecarFile)
 			}
 		}
 	}

@@ -21,11 +21,12 @@ import (
 	"github.com/abelikoff/vidsim/v2/util"
 )
 
-// internalBatchSize is how many pairs from one row of the comparison matrix a worker
-// takes at once with the built-in matcher. All pairs in a row share a frame, so workers
-// on different rows decode different frames in parallel. An external tool gets one
-// pair at a time: each call is slow already, and pausing should stop it promptly.
-const internalBatchSize = 256
+// internalTileSize tiles the lower-triangular pair matrix into 32x32 blocks so all
+// active workers operate on at most ~64 distinct frames at any moment, keeping
+// precomputed 7-scale 2D RFFT spectra and full-resolution feature planes hot in cache
+// even across tens of thousands of videos.
+const internalTileSize = 32
+const internalBatchSize = 32
 
 // fcmpRequest asks to compare one frame with each of several others.
 type fcmpRequest struct {
@@ -91,7 +92,7 @@ func (proc *Processor) compareFrames(ctx context.Context) {
 		proc.logger.Debug("All workers are done")
 	}()
 	proc.processComparisonResults(responseQueue)
-	proc.icons.clear()
+	proc.matcher.Clear()
 	proc.logger.Debugf("Done comparing frames")
 }
 
@@ -120,34 +121,43 @@ func (proc *Processor) generateComparisonJobs(ctx context.Context, requestQueue 
 		}
 	}
 
-	for ii := range numFrames {
-		frameID1 := proc.frames[ii]
+	for bi := 0; bi < numFrames; bi += internalTileSize {
+		iEnd := min(bi+internalTileSize, numFrames)
 
-		for jj := range ii {
-			if !proc.tracker.waitIfPaused(ctx) {
-				return
+		for bj := 0; bj <= bi; bj += internalTileSize {
+			jEnd := min(bj+internalTileSize, numFrames)
+
+			for ii := bi; ii < iEnd; ii++ {
+				frameID1 := proc.frames[ii]
+				jLimit := min(ii, jEnd)
+
+				for jj := bj; jj < jLimit; jj++ {
+					if !proc.tracker.waitIfPaused(ctx) {
+						return
+					}
+
+					frameID2 := proc.frames[jj]
+					score, falsePositive, found := proc.state.GetComparisonScore(frameID1, frameID2)
+
+					// Pairs marked by older versions lost their score, which matters when false
+					// positives are ignored: compare those again.
+
+					if found && !(falsePositive && proc.IgnoreFalsePositives && score <= 0) {
+						proc.recordCachedResult(frameID1, frameID2, score, falsePositive)
+						continue
+					}
+
+					batch = append(batch, fcmpOther{frameID: frameID2, falsePositive: found && falsePositive})
+
+					if len(batch) == batchSize && !send(frameID1) {
+						return
+					}
+				}
+
+				if !send(frameID1) {
+					return
+				}
 			}
-
-			frameID2 := proc.frames[jj]
-			score, falsePositive, found := proc.state.GetComparisonScore(frameID1, frameID2)
-
-			// Pairs marked by older versions lost their score, which matters when false
-			// positives are ignored: compare those again.
-
-			if found && !(falsePositive && proc.IgnoreFalsePositives && score <= 0) {
-				proc.recordCachedResult(frameID1, frameID2, score, falsePositive)
-				continue
-			}
-
-			batch = append(batch, fcmpOther{frameID: frameID2, falsePositive: found && falsePositive})
-
-			if len(batch) == batchSize && !send(frameID1) {
-				return
-			}
-		}
-
-		if !send(frameID1) {
-			return
 		}
 	}
 

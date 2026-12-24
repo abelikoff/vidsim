@@ -62,7 +62,7 @@ Processing can be stopped at any time with `q` or `Ctrl-C`. The report is then g
 
 ### Summary
 
-At the end `vidsim` prints a summary and a chart with the distribution of comparison scores, which helps choosing the similarity threshold. The chart is most useful with an external comparison program, since the built-in logic only gives scores of `0` and `1`.
+At the end `vidsim` prints a summary and a logarithmic chart with the distribution of comparison scores, which helps choosing the similarity threshold.
 
 ## Controlling frame generation
 
@@ -76,9 +76,11 @@ Upon normal completion terminate the program should exit with code 0.
 
 ## Controlling the matching logic
 
+By default `vidsim` uses a built-in structural image similarity matcher (`imgsim`) that aligns and compares multi-scale locally contrast-normalized contour and orientation maps. It produces continuous similarity scores between `0` and `1` and is resilient to lighting changes, monochrome/night-vision conversions, contrast inversions, resolution differences, and moderate camera zoom, pan/crop, and rotation. See [PERFORMANCE.md](PERFORMANCE.md) for architecture details, benchmarks, and `GOAMD64=v3` build/tuning notes.
+
 ### Using external program for comparison
 
-By default `vidsim` uses the [images4](https://github.com/vitali-fedulov/images4) library. One can instead use any external program of choice by passing it to `vidsim` using `--external_comparison_tool` (or `-C`) option. The program is expected to adhere to the following protocol:
+One can instead use any external program of choice by passing it to `vidsim` using `--comparison_tool` (or `-C`) option. The program is expected to adhere to the following protocol:
 
 - Take two image files as command line parameters.
 - Upon normal completion terminate with exit code 0.
@@ -89,7 +91,7 @@ By default `vidsim` uses the [images4](https://github.com/vitali-fedulov/images4
 
 ### Similarity threshold
 
-Both internal logic and external comparison programs are expected to return a _comparison score_ for a pair of images which is a floating point value between `0` (images don't match at all) and `1` (images math fully). Similarity threshold is the lowest score value at which two images are considered a match. By default it is `0.7` but it can be customized via `--similarity_threshold` option.
+Both internal logic and external comparison programs return a _comparison score_ for a pair of images which is a floating point value between `0` (images don't match at all) and `1` (images match fully). Similarity threshold is the lowest score value at which two images are considered a match. By default it is `0.4` (calibrated for the built-in structural matcher) and can be customized via `--similarity_threshold` (or `-T`) option.
 
 ## Match grouping logic
 
@@ -122,11 +124,11 @@ To see marked pairs again, as if they were never marked, pass `--ignore_false_po
 One can do multiple runs using different parameters or tools governing image comparison. To save and use comparison scores for such runs side by side, one can use a "prefix" which is stored along with comparison scores via `--score_prefix` (or `-p`) option, for example:
 
 ```bash
-# First run with default comparison:
-vidsim -d .my.cache.dir process -p run1 <dir1> <dir2> ...
+# First run with default threshold:
+vidsim -d .my.cache.dir process --score_prefix run1 <dir1> <dir2> ...
 
-# Second run with more strict comparison logic:
-vidsim -d .my.cache.dir process -p run2 --chr_tolerance 5.22 <dir1> <dir2> ...
+# Second run with a custom external comparison tool:
+vidsim -d .my.cache.dir process --score_prefix run2 -C ./my_matcher <dir1> <dir2> ...
 ```
 
 Comparison scores for both runs will be stored in the state without intermixing with each other.

@@ -162,7 +162,7 @@ func runProcessing(proc *processor.Processor, directories []string, logger *logr
 		NumGroups: len(groups),
 		Threshold: proc.SimilarityThreshold,
 		Report:    reportFile,
-		Graded:    proc.ExternalComparisonTool != "",
+		Graded:    true,
 	})
 
 	if err == nil && terminal == nil && progress.Stopped {

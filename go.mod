@@ -12,7 +12,6 @@ require (
 	github.com/dustin/go-humanize v1.0.1
 	github.com/sirupsen/logrus v1.9.3
 	github.com/spf13/cobra v1.9.1
-	github.com/vitali-fedulov/images4 v1.3.1
 	golang.org/x/term v0.32.0
 )
 

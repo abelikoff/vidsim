@@ -24,8 +24,6 @@ var clusteringMode *string        // Clustering mode
 var externalFramegenPgm *string   // External program for frame generation
 var externalComparisonPgm *string // External program for image comparison
 var similarityThreshold *float32  // Custom similarity threshold
-var chromTolerance *float64       // Chrominance tolerance flag
-var propTolerance *float64        // Proportion tolerance flag
 var useAbsolutePaths *bool        // Whether to store filenames with absolute paths
 var ignoreFalsePositives *bool    // Tread false positives as matches
 var compactState *bool            // Flag to drive state compaction
@@ -56,8 +54,6 @@ Processing can be stopped at any time: the report is then generated for the matc
 		logger.Infof("Running with %d parallel workers", nWorkers)
 
 		proc := processor.MakeProcessor(nWorkers, *stateDirectory, *scorePrefix, logger)
-		proc.ChrTolerance = *chromTolerance
-		proc.PropTolerance = *propTolerance
 		proc.UseAbsolutePaths = *useAbsolutePaths
 		proc.IgnoreFalsePositives = *ignoreFalsePositives
 		proc.ExternalFramegenTool = *externalFramegenPgm
@@ -109,17 +105,6 @@ Processing can be stopped at any time: the report is then generated for the matc
 
 func init() {
 	rootCmd.AddCommand(processCmd)
-	const DefaultSimilarityThreshold = 0.7
-
-	// Here you will define your flags and configuration settings.
-
-	// Cobra supports Persistent Flags which will work for this command
-	// and all subcommands, e.g.:
-	// processCmd.PersistentFlags().String("foo", "", "A help for foo")
-
-	// Cobra supports local flags which will only run when this command
-	// is called directly, e.g.:
-	// processCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
 
 	clusteringMode = processCmd.Flags().StringP("clustering_mode", "m", "strict",
 		"Clustering mode (none, union, strict [default])")
@@ -127,7 +112,7 @@ func init() {
 		"External frame generation tool")
 	externalComparisonPgm = processCmd.Flags().StringP("comparison_tool", "C", "",
 		"External image comparison tool")
-	similarityThreshold = processCmd.Flags().Float32P("similarity_threshold", "T", DefaultSimilarityThreshold,
+	similarityThreshold = processCmd.Flags().Float32P("similarity_threshold", "T", processor.DefaultSimilarityThreshold,
 		"Lowest similarity score for images to be considered a match")
 	useAbsolutePaths = processCmd.Flags().BoolP("abs_paths", "",
 		false, "Store filenames with absolute paths")
@@ -135,14 +120,10 @@ func init() {
 		false, "Compact state after processing")
 	ignoreFalsePositives = processCmd.Flags().BoolP("ignore_false_positives", "",
 		false, "Treat false positives as matches")
-	chromTolerance = processCmd.Flags().Float64P("chr_tolerance", "",
-		processor.DefaultChrominanceTolerance, "Chrominance tolerance level")
 	uiMode = processCmd.Flags().StringP("ui", "", "auto",
 		"User interface: full (full-screen), plain (progress lines), or auto (full in a terminal)")
 	viewerCommand = processCmd.Flags().StringP("viewer", "", "",
 		"Command to view frames of similar videos with (chosen automatically by default)")
 	playerCommand = processCmd.Flags().StringP("player", "", "",
 		"Command to play similar videos with (chosen automatically by default)")
-	propTolerance = processCmd.Flags().Float64P("prop_tolerance", "",
-		processor.DefaultProportionTolerance, "Proportion tolerance level")
 }

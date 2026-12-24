@@ -19,98 +19,24 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"sync"
-
-	"github.com/vitali-fedulov/images4"
-)
-
-const (
-	ScoreSimilar   float32 = 1 // score to assign for similar images
-	ScoreDifferent float32 = 0 // score to assign for different images
 )
 
 func (proc *Processor) compareImageFiles(ctx context.Context, imageFile1 string, imageFile2 string) (float32, error) {
 	if proc.ExternalComparisonTool == "" {
 		return proc.compareImageFilesUsingInternal(imageFile1, imageFile2)
-	} else {
-		return proc.compareImageFilesUsingExternal(ctx, imageFile1, imageFile2)
 	}
-}
-
-// iconCache keeps the icon of every frame compared so far, so each frame file is
-// decoded once per run rather than once per pair. An icon takes under 1 KB.
-type iconCache struct {
-	mutex   sync.Mutex
-	entries map[string]*iconEntry
-}
-
-type iconEntry struct {
-	once sync.Once // workers asking for the same frame wait for a single decode
-	icon images4.IconT
-	err  error
-}
-
-func (cache *iconCache) get(imageFile string) (images4.IconT, error) {
-	cache.mutex.Lock()
-
-	if cache.entries == nil {
-		cache.entries = make(map[string]*iconEntry)
-	}
-
-	entry := cache.entries[imageFile]
-
-	if entry == nil {
-		entry = new(iconEntry)
-		cache.entries[imageFile] = entry
-	}
-
-	cache.mutex.Unlock()
-
-	entry.once.Do(func() {
-		img, err := images4.Open(imageFile)
-
-		if err != nil {
-			entry.err = fmt.Errorf("failed to open image file %s: %w", imageFile, err)
-			return
-		}
-
-		// Icons are compact hash-like image representations.
-		entry.icon = images4.Icon(img)
-	})
-
-	return entry.icon, entry.err
-}
-
-func (cache *iconCache) clear() {
-	cache.mutex.Lock()
-	cache.entries = nil
-	cache.mutex.Unlock()
+	return proc.compareImageFilesUsingExternal(ctx, imageFile1, imageFile2)
 }
 
 func (proc *Processor) compareImageFilesUsingInternal(imageFile1 string, imageFile2 string) (float32, error) {
-	icon1, err := proc.icons.get(imageFile1)
-
+	score, _, err := proc.matcher.CompareFiles(imageFile1, imageFile2)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("failed to compare %s and %s: %w", imageFile1, imageFile2, err)
 	}
-
-	icon2, err := proc.icons.get(imageFile2)
-
-	if err != nil {
-		return 0, err
-	}
-
-	if images4.CustomSimilar(icon1, icon2,
-		images4.CustomCoefficients{Y: proc.ChrTolerance, Cb: proc.ChrTolerance, Cr: proc.ChrTolerance, Prop: proc.PropTolerance}) {
-		proc.logger.Debugf("SIMILAR: %s and %s", imageFile1, imageFile2)
-		return ScoreSimilar, nil
-	}
-
-	return ScoreDifferent, nil
+	return float32(score), nil
 }
 
 func (proc *Processor) compareImageFilesUsingExternal(ctx context.Context, imageFile1 string, imageFile2 string) (float32, error) {
-
 	cmd := exec.CommandContext(ctx, proc.ExternalComparisonTool, imageFile1, imageFile2)
 	var outBuf bytes.Buffer
 	cmd.Stdout = &outBuf

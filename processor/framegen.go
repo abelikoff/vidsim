@@ -174,8 +174,8 @@ func (proc *Processor) generateFrameAtOffset(ctx context.Context, path string, f
 			"1",
 			"-q:v",
 			"2",
-			"-s",
-			"400x400",
+			"-vf",
+			"scale=iw*sar:ih,setsar=1,scale='if(gt(iw,ih),min(800,iw),-2)':'if(gt(iw,ih),-2,min(800,ih))'",
 			frameFile}
 	}
 
