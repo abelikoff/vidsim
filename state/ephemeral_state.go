@@ -20,7 +20,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/abelikoff/vidsim/v2/util"
+	"github.com/abelikoff/vidsim/v3/util"
 	"github.com/sirupsen/logrus"
 )
 

@@ -21,8 +21,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/abelikoff/vidsim/v2/processor"
-	"github.com/abelikoff/vidsim/v2/ui"
+	"github.com/abelikoff/vidsim/v3/processor"
+	"github.com/abelikoff/vidsim/v3/ui"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/term"
 )

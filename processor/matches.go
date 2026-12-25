@@ -16,8 +16,8 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/abelikoff/vidsim/v2/match"
-	"github.com/abelikoff/vidsim/v2/util"
+	"github.com/abelikoff/vidsim/v3/match"
+	"github.com/abelikoff/vidsim/v3/util"
 )
 
 type framePair [2]int // frame IDs, the smaller one goes first

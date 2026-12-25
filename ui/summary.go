@@ -18,8 +18,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/abelikoff/vidsim/v2/processor"
-	"github.com/abelikoff/vidsim/v2/util"
+	"github.com/abelikoff/vidsim/v3/processor"
+	"github.com/abelikoff/vidsim/v3/util"
 	"github.com/charmbracelet/lipgloss"
 )
 

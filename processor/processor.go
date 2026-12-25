@@ -23,10 +23,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/abelikoff/vidsim/v2/imgsim"
-	"github.com/abelikoff/vidsim/v2/match"
-	"github.com/abelikoff/vidsim/v2/state"
-	"github.com/abelikoff/vidsim/v2/util"
+	"github.com/abelikoff/vidsim/v3/imgsim"
+	"github.com/abelikoff/vidsim/v3/match"
+	"github.com/abelikoff/vidsim/v3/state"
+	"github.com/abelikoff/vidsim/v3/util"
 	"github.com/sirupsen/logrus"
 )
 

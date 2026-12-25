@@ -15,7 +15,7 @@ package state
 import (
 	"bufio"
 
-	"github.com/abelikoff/vidsim/v2/util"
+	"github.com/abelikoff/vidsim/v3/util"
 )
 
 // State manager interface.

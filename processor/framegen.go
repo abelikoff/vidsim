@@ -24,7 +24,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/abelikoff/vidsim/v2/util"
+	"github.com/abelikoff/vidsim/v3/util"
 )
 
 type fgRequest struct {

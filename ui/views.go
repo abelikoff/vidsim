@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/abelikoff/vidsim/v2/processor"
+	"github.com/abelikoff/vidsim/v3/processor"
 	"github.com/dustin/go-humanize"
 )
 

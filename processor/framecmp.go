@@ -18,7 +18,7 @@ import (
 	"math/rand"
 	"sync"
 
-	"github.com/abelikoff/vidsim/v2/util"
+	"github.com/abelikoff/vidsim/v3/util"
 )
 
 // internalTileSize tiles the lower-triangular pair matrix into 32x32 blocks so all

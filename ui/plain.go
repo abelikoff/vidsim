@@ -18,7 +18,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/abelikoff/vidsim/v2/processor"
+	"github.com/abelikoff/vidsim/v3/processor"
 )
 
 // Process directories writing occasional progress lines, which is suitable for logs.

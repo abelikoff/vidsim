@@ -26,7 +26,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/abelikoff/vidsim/v2/imgsim"
+	"github.com/abelikoff/vidsim/v3/imgsim"
 	"github.com/sirupsen/logrus"
 )
 
