@@ -2,6 +2,10 @@
 
 `vidsim` is a tool that scans a set of video files and identifies videos that are "similar." Since frame-by-frame video comparison is prohibitively slow and doesn't scale well for large collections, this tool takes a pragmatic approach, in that it extracts a single frame from erach video and compares those frames. While this is not as reliable, it works well on typical personal video collections (i.e. not requiring months to run).
 
+![vidsim in action](screenshot.png)
+
+
+
 ## Installation
 
 ```sh
